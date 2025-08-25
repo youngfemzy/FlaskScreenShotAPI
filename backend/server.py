@@ -340,10 +340,10 @@ def create_device_mockup(screenshot_path: str, device_type: str, output_path: st
         return False
 
 async def take_screenshot(url: str, device_config: dict, output_path: str) -> bool:
-    """Take a screenshot of a website using Playwright"""
+    """Take a screenshot of a website using Playwright with proper delays for animations"""
     try:
         async with async_playwright() as p:
-            browser = await p.chromium.launch()
+            browser = await p.chromium.launch(headless=True)
             page = await browser.new_page()
             
             # Set viewport size
@@ -352,19 +352,92 @@ async def take_screenshot(url: str, device_config: dict, output_path: str) -> bo
                 'height': device_config['height']
             })
             
-            # Navigate to URL
-            await page.goto(url, wait_until='networkidle', timeout=30000)
+            # Navigate to URL with extended timeout
+            await page.goto(url, wait_until='networkidle', timeout=60000)
             
-            # Wait a bit for any dynamic content
+            # Wait for initial page load and any immediate animations
+            await asyncio.sleep(3)
+            
+            # Wait for common loading indicators to disappear
+            try:
+                # Wait for common loading selectors to be hidden (with timeout)
+                await page.wait_for_function(
+                    """() => {
+                        const loadingSelectors = [
+                            '.loading', '.loader', '.spinner', '.preloader',
+                            '[data-loading="true"]', '.skeleton', '.shimmer'
+                        ];
+                        return loadingSelectors.every(selector => {
+                            const elements = document.querySelectorAll(selector);
+                            return elements.length === 0 || 
+                                   Array.from(elements).every(el => 
+                                       getComputedStyle(el).display === 'none' || 
+                                       getComputedStyle(el).visibility === 'hidden' ||
+                                       getComputedStyle(el).opacity === '0'
+                                   );
+                        });
+                    }""",
+                    timeout=10000
+                )
+            except:
+                # Continue if loading indicators check fails
+                pass
+            
+            # Wait for images to load
+            try:
+                await page.wait_for_function(
+                    """() => {
+                        const images = Array.from(document.querySelectorAll('img'));
+                        return images.length === 0 || images.every(img => img.complete && img.naturalWidth > 0);
+                    }""",
+                    timeout=15000
+                )
+            except:
+                # Continue if image loading check fails
+                pass
+            
+            # Wait for CSS animations and transitions to complete
+            await page.wait_for_function(
+                """() => {
+                    const animatedElements = document.querySelectorAll('*');
+                    return Array.from(animatedElements).every(element => {
+                        const computedStyle = getComputedStyle(element);
+                        const animationDuration = parseFloat(computedStyle.animationDuration);
+                        const transitionDuration = parseFloat(computedStyle.transitionDuration);
+                        return (animationDuration === 0 || isNaN(animationDuration)) && 
+                               (transitionDuration === 0 || isNaN(transitionDuration));
+                    });
+                }""",
+                timeout=5000
+            )
+            
+            # Additional wait for lazy loaded content
             await asyncio.sleep(2)
             
-            # Take screenshot
-            await page.screenshot(path=output_path, full_page=True)
+            # Scroll to trigger any lazy loading, then scroll back to top
+            await page.evaluate('window.scrollTo(0, document.body.scrollHeight)')
+            await asyncio.sleep(1)
+            await page.evaluate('window.scrollTo(0, 0)')
+            await asyncio.sleep(2)
+            
+            # Final wait for any remaining animations
+            await asyncio.sleep(3)
+            
+            # Take screenshot with high quality
+            await page.screenshot(
+                path=output_path, 
+                full_page=True,
+                type='png',
+                quality=100 if output_path.endswith('.jpg') else None
+            )
             
             await browser.close()
             return True
+            
     except Exception as e:
         logging.error(f"Error taking screenshot: {e}")
+        import traceback
+        logging.error(traceback.format_exc())
         return False
 
 async def generate_screenshots_task(project_id: str, request: ScreenshotRequest):
