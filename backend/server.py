@@ -356,82 +356,71 @@ async def take_screenshot(url: str, device_config: dict, output_path: str) -> bo
             await page.goto(url, wait_until='networkidle', timeout=60000)
             
             # Wait for initial page load and any immediate animations
-            await asyncio.sleep(3)
+            await asyncio.sleep(4)
             
-            # Wait for common loading indicators to disappear
+            # Wait for common loading indicators to disappear (with graceful fallback)
             try:
-                # Wait for common loading selectors to be hidden (with timeout)
                 await page.wait_for_function(
                     """() => {
                         const loadingSelectors = [
-                            '.loading', '.loader', '.spinner', '.preloader',
-                            '[data-loading="true"]', '.skeleton', '.shimmer'
+                            '.loading', '.loader', '.spinner', '.preloader'
                         ];
                         return loadingSelectors.every(selector => {
                             const elements = document.querySelectorAll(selector);
                             return elements.length === 0 || 
-                                   Array.from(elements).every(el => 
-                                       getComputedStyle(el).display === 'none' || 
-                                       getComputedStyle(el).visibility === 'hidden' ||
-                                       getComputedStyle(el).opacity === '0'
-                                   );
+                                   Array.from(elements).every(el => {
+                                       const style = getComputedStyle(el);
+                                       return style.display === 'none' || 
+                                              style.visibility === 'hidden' ||
+                                              style.opacity === '0';
+                                   });
                         });
                     }""",
-                    timeout=10000
+                    timeout=8000
                 )
-            except:
-                # Continue if loading indicators check fails
-                pass
+            except Exception as e:
+                logging.info(f"Loading indicators check timed out or failed: {e}")
+                await asyncio.sleep(2)  # Fallback wait
             
-            # Wait for images to load
+            # Wait for images to load (with graceful fallback)
             try:
                 await page.wait_for_function(
                     """() => {
                         const images = Array.from(document.querySelectorAll('img'));
-                        return images.length === 0 || images.every(img => img.complete && img.naturalWidth > 0);
+                        if (images.length === 0) return true;
+                        const loadedImages = images.filter(img => img.complete && img.naturalWidth > 0);
+                        return loadedImages.length >= Math.min(10, images.length); // At least 10 images or all if fewer
                     }""",
-                    timeout=15000
+                    timeout=10000
                 )
-            except:
-                # Continue if image loading check fails
-                pass
+            except Exception as e:
+                logging.info(f"Image loading check timed out or failed: {e}")
+                await asyncio.sleep(3)  # Fallback wait
             
-            # Wait for CSS animations and transitions to complete
-            await page.wait_for_function(
-                """() => {
-                    const animatedElements = document.querySelectorAll('*');
-                    return Array.from(animatedElements).every(element => {
-                        const computedStyle = getComputedStyle(element);
-                        const animationDuration = parseFloat(computedStyle.animationDuration);
-                        const transitionDuration = parseFloat(computedStyle.transitionDuration);
-                        return (animationDuration === 0 || isNaN(animationDuration)) && 
-                               (transitionDuration === 0 || isNaN(transitionDuration));
-                    });
-                }""",
-                timeout=5000
-            )
-            
-            # Additional wait for lazy loaded content
-            await asyncio.sleep(2)
+            # Additional wait for content to settle
+            await asyncio.sleep(3)
             
             # Scroll to trigger any lazy loading, then scroll back to top
-            await page.evaluate('window.scrollTo(0, document.body.scrollHeight)')
-            await asyncio.sleep(1)
-            await page.evaluate('window.scrollTo(0, 0)')
-            await asyncio.sleep(2)
+            try:
+                await page.evaluate('window.scrollTo(0, document.body.scrollHeight)')
+                await asyncio.sleep(2)
+                await page.evaluate('window.scrollTo(0, 0)')
+                await asyncio.sleep(2)
+            except Exception as e:
+                logging.info(f"Scrolling failed: {e}")
             
-            # Final wait for any remaining animations
-            await asyncio.sleep(3)
+            # Final wait for any remaining animations or content
+            await asyncio.sleep(4)
             
             # Take screenshot with high quality
             await page.screenshot(
                 path=output_path, 
                 full_page=True,
-                type='png',
-                quality=100 if output_path.endswith('.jpg') else None
+                type='png'
             )
             
             await browser.close()
+            logging.info(f"Screenshot taken successfully: {output_path}")
             return True
             
     except Exception as e:
