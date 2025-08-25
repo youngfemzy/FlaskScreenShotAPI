@@ -171,6 +171,8 @@ async def take_screenshot(url: str, device_config: dict, output_path: str) -> bo
 async def generate_screenshots_task(project_id: str, request: ScreenshotRequest):
     """Background task to generate screenshots"""
     try:
+        logging.info(f"Starting screenshot generation for project {project_id}")
+        
         # Update status to processing
         await db.screenshot_projects.update_one(
             {"id": project_id},
@@ -187,6 +189,8 @@ async def generate_screenshots_task(project_id: str, request: ScreenshotRequest)
         screenshots_dir.mkdir(parents=True, exist_ok=True)
         mockups_dir.mkdir(parents=True, exist_ok=True)
         
+        logging.info(f"Created directories: {screenshots_dir}, {mockups_dir}")
+        
         screenshots_data = {}
         mockups_data = {}
         
@@ -197,6 +201,7 @@ async def generate_screenshots_task(project_id: str, request: ScreenshotRequest)
                 continue
                 
             device_config = DEVICE_CONFIGS[device]
+            logging.info(f"Processing device: {device} with config: {device_config}")
             
             # Screenshot paths
             screenshot_filename = f"{device}_{project_id}.png"
@@ -205,6 +210,8 @@ async def generate_screenshots_task(project_id: str, request: ScreenshotRequest)
             screenshot_path = screenshots_dir / screenshot_filename
             mockup_path = mockups_dir / mockup_filename
             
+            logging.info(f"Screenshot path: {screenshot_path}")
+            
             # Take screenshot
             success = await take_screenshot(
                 request.website_url,
@@ -212,31 +219,46 @@ async def generate_screenshots_task(project_id: str, request: ScreenshotRequest)
                 str(screenshot_path)
             )
             
+            logging.info(f"Screenshot success for {device}: {success}")
+            
             if success:
-                # Create mockup
-                mockup_success = create_device_mockup(
-                    str(screenshot_path),
-                    device,
-                    str(mockup_path)
-                )
-                
-                # Store file paths
-                screenshots_data[device] = {
-                    "filename": screenshot_filename,
-                    "path": str(screenshot_path),
-                    "device_name": device_config["name"],
-                    "dimensions": f"{device_config['width']}x{device_config['height']}"
-                }
-                
-                if mockup_success:
-                    mockups_data[device] = {
-                        "filename": mockup_filename,
-                        "path": str(mockup_path),
-                        "device_name": device_config["name"]
+                # Verify file was created
+                if screenshot_path.exists():
+                    logging.info(f"Screenshot file confirmed: {screenshot_path}")
+                    
+                    # Create mockup
+                    mockup_success = create_device_mockup(
+                        str(screenshot_path),
+                        device,
+                        str(mockup_path)
+                    )
+                    
+                    logging.info(f"Mockup success for {device}: {mockup_success}")
+                    
+                    # Store file paths
+                    screenshots_data[device] = {
+                        "filename": screenshot_filename,
+                        "path": str(screenshot_path),
+                        "device_name": device_config["name"],
+                        "dimensions": f"{device_config['width']}x{device_config['height']}"
                     }
+                    
+                    if mockup_success and mockup_path.exists():
+                        mockups_data[device] = {
+                            "filename": mockup_filename,
+                            "path": str(mockup_path),
+                            "device_name": device_config["name"]
+                        }
+                else:
+                    logging.error(f"Screenshot file not found after generation: {screenshot_path}")
+            else:
+                logging.error(f"Failed to take screenshot for device {device}")
+        
+        logging.info(f"Final screenshots_data: {screenshots_data}")
+        logging.info(f"Final mockups_data: {mockups_data}")
         
         # Update project with results
-        await db.screenshot_projects.update_one(
+        result = await db.screenshot_projects.update_one(
             {"id": project_id},
             {
                 "$set": {
@@ -248,8 +270,12 @@ async def generate_screenshots_task(project_id: str, request: ScreenshotRequest)
             }
         )
         
+        logging.info(f"Database update result: {result.modified_count} documents modified")
+        
     except Exception as e:
         logging.error(f"Error in screenshot generation task: {e}")
+        import traceback
+        logging.error(traceback.format_exc())
         # Update status to failed
         await db.screenshot_projects.update_one(
             {"id": project_id},
