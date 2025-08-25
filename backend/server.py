@@ -70,74 +70,273 @@ class ProjectListResponse(BaseModel):
     total: int
 
 def create_device_mockup(screenshot_path: str, device_type: str, output_path: str):
-    """Create a device mockup by adding device frame around screenshot"""
+    """Create a realistic device mockup with proper device frames"""
     try:
         # Open the screenshot
         screenshot = Image.open(screenshot_path)
         
-        # Define mockup dimensions and frames based on device type
         if device_type == "mobile":
-            # Create iPhone-like frame
-            frame_width = screenshot.width + 60
-            frame_height = screenshot.height + 120
-            frame_color = "#000000"
-            border_radius = 30
-        elif device_type == "tablet":
-            # Create iPad-like frame
-            frame_width = screenshot.width + 80
-            frame_height = screenshot.height + 100
-            frame_color = "#1a1a1a"
-            border_radius = 20
-        elif device_type in ["laptop", "desktop"]:
-            # Create laptop/monitor frame
-            frame_width = screenshot.width + 100
-            frame_height = screenshot.height + 200
-            frame_color = "#2d2d2d"
-            border_radius = 10
-        else:
-            # Default frame
-            frame_width = screenshot.width + 60
-            frame_height = screenshot.height + 120
-            frame_color = "#333333"
-            border_radius = 20
-        
-        # Create new image with frame
-        mockup = Image.new('RGB', (frame_width, frame_height), frame_color)
-        
-        # Calculate position to center the screenshot
-        x_pos = (frame_width - screenshot.width) // 2
-        y_pos = (frame_height - screenshot.height) // 2
-        
-        # For mobile and tablet, add some top padding for "notch" effect
-        if device_type == "mobile":
-            y_pos = 60
-        elif device_type == "tablet":
-            y_pos = 50
-        elif device_type in ["laptop", "desktop"]:
-            y_pos = 50  # Leave space for "screen bezel"
-        
-        # Paste screenshot onto mockup
-        mockup.paste(screenshot, (x_pos, y_pos))
-        
-        # Add some device-specific elements
-        draw = ImageDraw.Draw(mockup)
-        
-        if device_type == "mobile":
-            # Add home indicator
-            indicator_width = 60
-            indicator_height = 4
-            indicator_x = (frame_width - indicator_width) // 2
-            indicator_y = frame_height - 20
+            # Create realistic iPhone mockup
+            device_width = screenshot.width + 80
+            device_height = screenshot.height + 160
+            
+            # Create device background with rounded corners
+            mockup = Image.new('RGBA', (device_width + 40, device_height + 40), (0, 0, 0, 0))
+            
+            # Device body (black rounded rectangle)
+            draw = ImageDraw.Draw(mockup)
+            device_x, device_y = 20, 20
+            
+            # Main device body with rounded corners
+            draw.rounded_rectangle(
+                [device_x, device_y, device_x + device_width, device_y + device_height],
+                radius=35, fill="#1a1a1a"
+            )
+            
+            # Screen bezel (slightly smaller rounded rectangle)
+            screen_padding = 15
+            screen_x = device_x + screen_padding
+            screen_y = device_y + 60  # Leave space for notch area
+            screen_width = device_width - (screen_padding * 2)
+            screen_height = device_height - 100  # Leave space for top and bottom
+            
+            draw.rounded_rectangle(
+                [screen_x, screen_y, screen_x + screen_width, screen_y + screen_height],
+                radius=25, fill="#000000"
+            )
+            
+            # Paste screenshot (resize to fit screen area)
+            screenshot_resized = screenshot.resize((screen_width - 6, screen_height - 6))
+            mockup.paste(screenshot_resized, (screen_x + 3, screen_y + 3))
+            
+            # Add iPhone elements
+            # Notch
+            notch_width = 140
+            notch_height = 25
+            notch_x = device_x + (device_width - notch_width) // 2
+            notch_y = device_y + 20
+            draw.rounded_rectangle(
+                [notch_x, notch_y, notch_x + notch_width, notch_y + notch_height],
+                radius=12, fill="#000000"
+            )
+            
+            # Home indicator
+            indicator_width = 134
+            indicator_height = 5
+            indicator_x = device_x + (device_width - indicator_width) // 2
+            indicator_y = device_y + device_height - 20
             draw.rounded_rectangle(
                 [indicator_x, indicator_y, indicator_x + indicator_width, indicator_y + indicator_height],
-                radius=2, fill="#ffffff"
+                radius=3, fill="#666666"
             )
+            
+            # Add subtle shadow
+            shadow = Image.new('RGBA', mockup.size, (0, 0, 0, 0))
+            shadow_draw = ImageDraw.Draw(shadow)
+            shadow_draw.rounded_rectangle(
+                [device_x + 3, device_y + 3, device_x + device_width + 3, device_y + device_height + 3],
+                radius=35, fill=(0, 0, 0, 30)
+            )
+            
+            # Composite shadow with device
+            final_mockup = Image.alpha_composite(shadow, mockup)
+            
+        elif device_type == "tablet":
+            # Create realistic iPad mockup
+            device_width = screenshot.width + 60
+            device_height = screenshot.height + 80
+            
+            mockup = Image.new('RGBA', (device_width + 40, device_height + 40), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(mockup)
+            device_x, device_y = 20, 20
+            
+            # Main device body
+            draw.rounded_rectangle(
+                [device_x, device_y, device_x + device_width, device_y + device_height],
+                radius=20, fill="#e5e5e5"
+            )
+            
+            # Screen area
+            screen_padding = 20
+            screen_x = device_x + screen_padding
+            screen_y = device_y + screen_padding
+            screen_width = device_width - (screen_padding * 2)
+            screen_height = device_height - (screen_padding * 2)
+            
+            draw.rounded_rectangle(
+                [screen_x, screen_y, screen_x + screen_width, screen_y + screen_height],
+                radius=10, fill="#000000"
+            )
+            
+            # Paste screenshot
+            screenshot_resized = screenshot.resize((screen_width - 4, screen_height - 4))
+            mockup.paste(screenshot_resized, (screen_x + 2, screen_y + 2))
+            
+            # Home button
+            button_size = 12
+            button_x = device_x + (device_width - button_size) // 2
+            button_y = device_y + device_height - 35
+            draw.ellipse(
+                [button_x, button_y, button_x + button_size, button_y + button_size],
+                fill="#cccccc", outline="#aaaaaa", width=1
+            )
+            
+            final_mockup = mockup
+            
+        elif device_type == "laptop":
+            # Create realistic MacBook mockup
+            device_width = screenshot.width + 80
+            device_height = screenshot.height + 120
+            keyboard_height = 60
+            
+            mockup = Image.new('RGBA', (device_width + 40, device_height + keyboard_height + 40), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(mockup)
+            
+            # Screen part
+            screen_x, screen_y = 20, 20
+            screen_thickness = 8
+            
+            # Screen back (silver)
+            draw.rounded_rectangle(
+                [screen_x, screen_y, screen_x + device_width, screen_y + device_height],
+                radius=12, fill="#c0c0c0"
+            )
+            
+            # Screen bezel
+            bezel_padding = 25
+            bezel_x = screen_x + bezel_padding
+            bezel_y = screen_y + bezel_padding
+            bezel_width = device_width - (bezel_padding * 2)
+            bezel_height = device_height - (bezel_padding * 2)
+            
+            draw.rounded_rectangle(
+                [bezel_x, bezel_y, bezel_x + bezel_width, bezel_y + bezel_height],
+                radius=8, fill="#1a1a1a"
+            )
+            
+            # Paste screenshot
+            screenshot_resized = screenshot.resize((bezel_width - 6, bezel_height - 6))
+            mockup.paste(screenshot_resized, (bezel_x + 3, bezel_y + 3))
+            
+            # Keyboard base
+            keyboard_y = screen_y + device_height - 5
+            draw.rounded_rectangle(
+                [screen_x, keyboard_y, screen_x + device_width, keyboard_y + keyboard_height],
+                radius=12, fill="#d4d4d4"
+            )
+            
+            # Trackpad
+            trackpad_width = 80
+            trackpad_height = 50
+            trackpad_x = screen_x + (device_width - trackpad_width) // 2
+            trackpad_y = keyboard_y + 15
+            draw.rounded_rectangle(
+                [trackpad_x, trackpad_y, trackpad_x + trackpad_width, trackpad_y + trackpad_height],
+                radius=6, fill="#b8b8b8", outline="#a0a0a0", width=1
+            )
+            
+            final_mockup = mockup
+            
+        elif device_type == "desktop":
+            # Create realistic monitor mockup
+            device_width = screenshot.width + 60
+            device_height = screenshot.height + 80
+            stand_height = 40
+            
+            mockup = Image.new('RGBA', (device_width + 40, device_height + stand_height + 40), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(mockup)
+            
+            # Monitor frame
+            monitor_x, monitor_y = 20, 20
+            
+            draw.rounded_rectangle(
+                [monitor_x, monitor_y, monitor_x + device_width, monitor_y + device_height],
+                radius=8, fill="#2a2a2a"
+            )
+            
+            # Screen area
+            screen_padding = 20
+            screen_x = monitor_x + screen_padding
+            screen_y = monitor_y + screen_padding
+            screen_width = device_width - (screen_padding * 2)
+            screen_height = device_height - (screen_padding * 2)
+            
+            draw.rounded_rectangle(
+                [screen_x, screen_y, screen_x + screen_width, screen_y + screen_height],
+                radius=4, fill="#000000"
+            )
+            
+            # Paste screenshot
+            screenshot_resized = screenshot.resize((screen_width - 4, screen_height - 4))
+            mockup.paste(screenshot_resized, (screen_x + 2, screen_y + 2))
+            
+            # Monitor stand
+            stand_width = 60
+            stand_x = monitor_x + (device_width - stand_width) // 2
+            stand_y = monitor_y + device_height
+            
+            # Stand pole
+            draw.rectangle(
+                [stand_x + 20, stand_y, stand_x + 40, stand_y + 30],
+                fill="#666666"
+            )
+            
+            # Stand base
+            draw.ellipse(
+                [stand_x, stand_y + 25, stand_x + stand_width, stand_y + 40],
+                fill="#888888"
+            )
+            
+            final_mockup = mockup
+            
+        else:  # mobile_landscape
+            # Create landscape phone mockup
+            device_width = screenshot.width + 160  # More width for landscape
+            device_height = screenshot.height + 80
+            
+            mockup = Image.new('RGBA', (device_width + 40, device_height + 40), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(mockup)
+            device_x, device_y = 20, 20
+            
+            # Main device body
+            draw.rounded_rectangle(
+                [device_x, device_y, device_x + device_width, device_y + device_height],
+                radius=25, fill="#1a1a1a"
+            )
+            
+            # Screen area
+            screen_padding = 15
+            screen_x = device_x + 60  # More padding on sides for landscape
+            screen_y = device_y + screen_padding
+            screen_width = device_width - 120  # Account for side bezels
+            screen_height = device_height - (screen_padding * 2)
+            
+            draw.rounded_rectangle(
+                [screen_x, screen_y, screen_x + screen_width, screen_y + screen_height],
+                radius=15, fill="#000000"
+            )
+            
+            # Paste screenshot
+            screenshot_resized = screenshot.resize((screen_width - 6, screen_height - 6))
+            mockup.paste(screenshot_resized, (screen_x + 3, screen_y + 3))
+            
+            final_mockup = mockup
+        
+        # Convert to RGB for PNG saving
+        if final_mockup.mode == 'RGBA':
+            # Create white background
+            background = Image.new('RGB', final_mockup.size, (255, 255, 255))
+            background.paste(final_mockup, mask=final_mockup.split()[-1])  # Use alpha as mask
+            final_mockup = background
         
         # Save the mockup
-        mockup.save(output_path, 'PNG')
+        final_mockup.save(output_path, 'PNG')
         return True
+        
     except Exception as e:
         logging.error(f"Error creating mockup: {e}")
+        import traceback
+        logging.error(traceback.format_exc())
         return False
 
 async def take_screenshot(url: str, device_config: dict, output_path: str) -> bool:
